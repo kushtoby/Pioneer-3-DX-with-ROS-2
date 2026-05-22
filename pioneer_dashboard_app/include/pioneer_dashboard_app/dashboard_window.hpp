@@ -66,6 +66,7 @@ private:
   // Teleop
   enum class DriveCmd { STOP, FWD, BACK, LEFT, RIGHT };
   void publishStop();
+  void publishBrake();
   void publishFromState();
 
   // Joystick
@@ -78,7 +79,7 @@ private:
   void onJoyReconnect();
   void onJoyStartTrial();
 
-  static constexpr int JOY_DEADZONE = 3000;
+  static constexpr int JOY_DEADZONE = 12000;
   static constexpr int JOY_AXIS_LX  = 0;  // left stick X  -> turn
   static constexpr int JOY_AXIS_LY  = 1;  // left stick Y  -> fwd/back
   static constexpr int JOY_BTN_X    = 0;  // Cross         -> torch

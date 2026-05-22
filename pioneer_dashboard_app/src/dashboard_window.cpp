@@ -108,7 +108,7 @@ void DashboardWindow::setupUi() {
   auto* topicsBox = new QGroupBox("Topics");
   auto* tg = new QGridLayout(topicsBox);
 
-  front_topic_  = new QLineEdit("/oak/rgb/image_raw/compressed");
+  front_topic_  = new QLineEdit("/oak/left/image_raw/compressed");
   rear_topic_   = new QLineEdit("/rear/image_raw");
   scan_topic_   = new QLineEdit("/scan");
   cmdvel_topic_ = new QLineEdit("/cmd_vel");
@@ -427,6 +427,15 @@ void DashboardWindow::publishStop() {
   cmd_pub_->publish(geometry_msgs::msg::Twist());
 }
 
+void DashboardWindow::publishBrake() {
+  if (!cmd_pub_) return;
+  geometry_msgs::msg::Twist t;
+  t.linear.x  = 0.0;
+  t.angular.z = 0.0;
+  cmd_pub_->publish(t);
+  cmd_pub_->publish(t);
+}
+
 void DashboardWindow::publishFromState() {
   if (!cmd_pub_) return;
   geometry_msgs::msg::Twist t;
@@ -444,7 +453,7 @@ void DashboardWindow::publishFromState() {
 
 void DashboardWindow::onTeleopTick() {
   if (!enable_teleop_->isChecked()) return;
-  if (drive_ == DriveCmd::STOP) publishStop();
+  if (drive_ == DriveCmd::STOP) publishBrake();
   else publishFromState();
 }
 

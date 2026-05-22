@@ -14,7 +14,7 @@ public:
   BagRecorderNode() : Node("bag_recorder")
   {
     laptop_user_ = this->declare_parameter<std::string>("laptop_user", "kush");
-    laptop_ip_   = this->declare_parameter<std::string>("laptop_ip",   "192.168.1.8");
+    laptop_ip_   = this->declare_parameter<std::string>("laptop_ip",   "192.168.1.17");
     laptop_dir_  = this->declare_parameter<std::string>("laptop_dir",  "~/bags");
     robot_dir_   = this->declare_parameter<std::string>("robot_dir",   "/home/easel/bags");
     scan_topic_  = this->declare_parameter<std::string>("scan_topic",  "/scan");

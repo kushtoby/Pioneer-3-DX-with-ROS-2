@@ -1,15 +1,15 @@
 /oak:
   ros__parameters:
     camera:
-      i_pipeline_type: RGB
+      i_pipeline_type: RGBStereo    # changed: enables left/right mono cameras
       i_nn_type: none
       i_enable_imu: false
-      i_enable_ir: true               # CHANGED: enable IR hardware
-      i_floodlight_brightness: 600    # NEW: OAK-D Pro IR flood (0-1500 mA)
-      i_laser_dot_brightness: 0       # keep off (for depth, not needed here)
+      i_enable_ir: true
+      i_floodlight_brightness: 1200  # max flood for mono IR vision
+      i_laser_dot_brightness: 0
 
     rgb:
-      i_fps: 10.0                     # CHANGED: 15→10, more photons per frame
+      i_fps: 10.0
       i_max_q_size: 1
       i_width: 1280
       i_height: 720
@@ -17,9 +17,14 @@
       i_interleaved: false
       i_publish_topic: true
 
-      # --- manual exposure for low light (tunable later via rqt) ---
-      r_manual_exposure: true
-      r_exposure_time: 20000          # µs (20ms); range 1–33000
-      r_iso_value: 1000               # range 100–1600
-      r_set_man_wb: true
-      r_wb_manual: 3500               # Kelvin; tune for your room's light color
+    left:
+      i_fps: 10.0
+      i_max_q_size: 1
+      i_publish_topic: true
+      i_width: 1280
+      i_height: 720
+
+    right:
+      i_fps: 10.0
+      i_max_q_size: 1
+      i_publish_topic: false        # only need one mono stream

@@ -66,7 +66,6 @@ private:
   // Teleop
   enum class DriveCmd { STOP, FWD, BACK, LEFT, RIGHT };
   void publishStop();
-  void publishBrake();
   void publishFromState();
 
   // Joystick
@@ -79,17 +78,21 @@ private:
   void onJoyReconnect();
   void onJoyStartTrial();
 
-  static constexpr int JOY_DEADZONE = 12000;
-  static constexpr int JOY_AXIS_LX  = 0;  // left stick X  -> turn
-  static constexpr int JOY_AXIS_LY  = 1;  // left stick Y  -> fwd/back
-  static constexpr int JOY_BTN_X    = 0;  // Cross         -> torch
-  static constexpr int JOY_BTN_O    = 1;  // Circle        -> stop
-  static constexpr int JOY_BTN_SQ   = 2;  // Square        -> start/stop trial
-  static constexpr int JOY_BTN_TRI  = 3;  // Triangle      -> reconnect
-  static constexpr int JOY_BTN_L1   = 4;  // L1            -> lin speed -
-  static constexpr int JOY_BTN_R1   = 5;  // R1            -> lin speed +
-  static constexpr int JOY_BTN_L2   = 6;  // L2            -> ang speed -
-  static constexpr int JOY_BTN_R2   = 7;  // R2            -> ang speed +
+  // PS4 DualShock 4 mapping (confirmed via jstest, product 054C:09CC)
+  static constexpr int JOY_DEADZONE      = 4000;
+  static constexpr int JOY_AXIS_LX       = 0;  // left stick X:  left=-32767, right=+32767
+  static constexpr int JOY_AXIS_LY       = 1;  // left stick Y:  up=-32767,   down=+32767
+  static constexpr int JOY_AXIS_L2       = 2;  // L2 analog:     rest=-32767, pressed=+32767
+  static constexpr int JOY_AXIS_R2       = 5;  // R2 analog:     rest=-32767, pressed=+32767
+  static constexpr int JOY_AXIS_DPADX    = 6;  // D-pad X:       left=-32767, right=+32767
+  static constexpr int JOY_AXIS_DPADY    = 7;  // D-pad Y:       up=-32767,   down=+32767
+  static constexpr int JOY_BTN_X         = 0;  // Cross (✕)  -> torch
+  static constexpr int JOY_BTN_O         = 1;  // Circle (○) -> stop
+  static constexpr int JOY_BTN_SQ        = 2;  // Square (□) -> acquire/end
+  static constexpr int JOY_BTN_TRI       = 3;  // Triangle (△) -> reconnect
+  static constexpr int JOY_BTN_L1        = 4;  // L1 -> lin speed -
+  static constexpr int JOY_BTN_R1        = 5;  // R1 -> lin speed +
+  static constexpr int JOY_ANG_THRESHOLD = 16000; // L2/R2 half-press threshold
 
   int                 joy_fd_{-1};
   std::thread         joy_thread_;

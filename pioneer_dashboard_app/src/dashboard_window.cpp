@@ -108,7 +108,7 @@ void DashboardWindow::setupUi() {
   auto* topicsBox = new QGroupBox("Topics");
   auto* tg = new QGridLayout(topicsBox);
 
-  front_topic_  = new QLineEdit("/oak/left/image_raw/compressed");
+  front_topic_  = new QLineEdit("/oak/left/image_raw/compressed");  // mono IR default
   rear_topic_   = new QLineEdit("/rear/image_raw");
   scan_topic_   = new QLineEdit("/scan");
   cmdvel_topic_ = new QLineEdit("/cmd_vel");
@@ -153,7 +153,7 @@ void DashboardWindow::setupUi() {
 
   // Torch button
   torch_btn_ = new QPushButton("TORCH ON");
-  torch_btn_->setToolTip("Click to turn torch on/off");
+  torch_btn_->setToolTip("Click to turn torch on/off  [🎮 ✕]");
   setTorchButtonState(false);
   tv->addWidget(torch_btn_);
 
@@ -172,30 +172,6 @@ void DashboardWindow::setupUi() {
         std::make_shared<std_srvs::srv::Trigger::Request>());
       torch_is_on_ = false;
       setTorchButtonState(false);
-    }
-  });
-
-  // Recording button
-  rec_btn_ = new QPushButton("⏺  START TRIAL");
-  rec_btn_->setToolTip("Start/stop LiDAR rosbag recording and transfer to laptop");
-  setRecordingState(false);
-  tv->addWidget(rec_btn_);
-
-  connect(rec_btn_, &QPushButton::clicked, this, [this]() {
-    if (!recording_) {
-      if (!rec_start_client_) return;
-      RCLCPP_INFO(node_->get_logger(), "BAG: sending start_recording");
-      rec_start_client_->async_send_request(
-        std::make_shared<std_srvs::srv::Trigger::Request>());
-      recording_ = true;
-      setRecordingState(true);
-    } else {
-      if (!rec_stop_client_) return;
-      RCLCPP_INFO(node_->get_logger(), "BAG: sending stop_recording");
-      rec_stop_client_->async_send_request(
-        std::make_shared<std_srvs::srv::Trigger::Request>());
-      recording_ = false;
-      setRecordingState(false);
     }
   });
 
@@ -224,6 +200,32 @@ void DashboardWindow::setupUi() {
   connect(right_, &QPushButton::pressed,  this, &DashboardWindow::onRightPressed);
   connect(right_, &QPushButton::released, this, &DashboardWindow::onRightReleased);
   connect(stop_,  &QPushButton::clicked,  this, &DashboardWindow::onStopClicked);
+
+  // Recording button — spaced away from drive buttons
+  tv->addSpacing(16);
+
+  rec_btn_ = new QPushButton("⏺  ACQUIRE");
+  rec_btn_->setToolTip("Start/stop LiDAR rosbag recording and transfer to laptop  [🎮 □]");
+  setRecordingState(false);
+  tv->addWidget(rec_btn_);
+
+  connect(rec_btn_, &QPushButton::clicked, this, [this]() {
+    if (!recording_) {
+      if (!rec_start_client_) return;
+      RCLCPP_INFO(node_->get_logger(), "BAG: sending start_recording");
+      rec_start_client_->async_send_request(
+        std::make_shared<std_srvs::srv::Trigger::Request>());
+      recording_ = true;
+      setRecordingState(true);
+    } else {
+      if (!rec_stop_client_) return;
+      RCLCPP_INFO(node_->get_logger(), "BAG: sending stop_recording");
+      rec_stop_client_->async_send_request(
+        std::make_shared<std_srvs::srv::Trigger::Request>());
+      recording_ = false;
+      setRecordingState(false);
+    }
+  });
 
   leftCol->addWidget(teleBox);
 
@@ -260,11 +262,11 @@ void DashboardWindow::setTorchButtonState(bool is_on) {
 
 void DashboardWindow::setRecordingState(bool is_recording) {
   if (is_recording) {
-    rec_btn_->setText("⏹  STOP TRIAL");
+    rec_btn_->setText("⏹  END");
     rec_btn_->setStyleSheet(
       "QPushButton { background-color: #c0392b; color: white; font-weight: bold; }");
   } else {
-    rec_btn_->setText("⏺  START TRIAL");
+    rec_btn_->setText("⏺  ACQUIRE");
     rec_btn_->setStyleSheet(
       "QPushButton { background-color: #2980b9; color: white; font-weight: bold; }");
   }
@@ -427,15 +429,6 @@ void DashboardWindow::publishStop() {
   cmd_pub_->publish(geometry_msgs::msg::Twist());
 }
 
-void DashboardWindow::publishBrake() {
-  if (!cmd_pub_) return;
-  geometry_msgs::msg::Twist t;
-  t.linear.x  = 0.0;
-  t.angular.z = 0.0;
-  cmd_pub_->publish(t);
-  cmd_pub_->publish(t);
-}
-
 void DashboardWindow::publishFromState() {
   if (!cmd_pub_) return;
   geometry_msgs::msg::Twist t;
@@ -453,7 +446,7 @@ void DashboardWindow::publishFromState() {
 
 void DashboardWindow::onTeleopTick() {
   if (!enable_teleop_->isChecked()) return;
-  if (drive_ == DriveCmd::STOP) publishBrake();
+  if (drive_ == DriveCmd::STOP) publishStop();
   else publishFromState();
 }
 
@@ -491,24 +484,50 @@ void DashboardWindow::joystickThreadFn() {
     if (event.type == JS_EVENT_AXIS) {
       const int val = static_cast<int>(event.value);
 
-      if (event.number == JOY_AXIS_LY) {
+      auto handleFwdBack = [&](int v) {
         DriveCmd cmd = DriveCmd::STOP;
-        if (val < -JOY_DEADZONE)     cmd = DriveCmd::FWD;
-        else if (val > JOY_DEADZONE) cmd = DriveCmd::BACK;
+        if (v < -JOY_DEADZONE)     cmd = DriveCmd::FWD;
+        else if (v > JOY_DEADZONE) cmd = DriveCmd::BACK;
         if (cmd != joy_last_drive_) {
           joy_last_drive_ = cmd;
           QMetaObject::invokeMethod(this, [this, cmd]() { onJoyDrive(cmd); }, Qt::QueuedConnection);
         }
-      } else if (event.number == JOY_AXIS_LX) {
-        // Y-axis takes priority — don't override an active fwd/back
-        if (joy_last_drive_ == DriveCmd::FWD || joy_last_drive_ == DriveCmd::BACK) continue;
+      };
+
+      auto handleTurn = [&](int v) {
+        if (joy_last_drive_ == DriveCmd::FWD || joy_last_drive_ == DriveCmd::BACK) return;
         DriveCmd cmd = DriveCmd::STOP;
-        if (val < -JOY_DEADZONE)     cmd = DriveCmd::LEFT;
-        else if (val > JOY_DEADZONE) cmd = DriveCmd::RIGHT;
+        if (v < -JOY_DEADZONE)     cmd = DriveCmd::LEFT;
+        else if (v > JOY_DEADZONE) cmd = DriveCmd::RIGHT;
         if (cmd != joy_last_drive_) {
           joy_last_drive_ = cmd;
           QMetaObject::invokeMethod(this, [this, cmd]() { onJoyDrive(cmd); }, Qt::QueuedConnection);
         }
+      };
+
+      switch (event.number) {
+        case JOY_AXIS_LY:    handleFwdBack(val); break;
+        case JOY_AXIS_LX:    handleTurn(val);    break;
+        case JOY_AXIS_DPADY: handleFwdBack(val); break;
+        case JOY_AXIS_DPADX: handleTurn(val);    break;
+
+        case JOY_AXIS_L2: {
+          static bool l2_was_pressed = false;
+          const bool pressed = (val > JOY_ANG_THRESHOLD);
+          if (pressed && !l2_was_pressed)
+            QMetaObject::invokeMethod(this, [this]() { onJoyAngStep(-5); }, Qt::QueuedConnection);
+          l2_was_pressed = pressed;
+          break;
+        }
+        case JOY_AXIS_R2: {
+          static bool r2_was_pressed = false;
+          const bool pressed = (val > JOY_ANG_THRESHOLD);
+          if (pressed && !r2_was_pressed)
+            QMetaObject::invokeMethod(this, [this]() { onJoyAngStep(+5); }, Qt::QueuedConnection);
+          r2_was_pressed = pressed;
+          break;
+        }
+        default: break;
       }
     } else if (event.type == JS_EVENT_BUTTON && event.value == 1) {
       switch (event.number) {
@@ -524,10 +543,6 @@ void DashboardWindow::joystickThreadFn() {
           QMetaObject::invokeMethod(this, [this]() { onJoyLinStep(-5); },  Qt::QueuedConnection); break;
         case JOY_BTN_R1:
           QMetaObject::invokeMethod(this, [this]() { onJoyLinStep(+5); },  Qt::QueuedConnection); break;
-        case JOY_BTN_L2:
-          QMetaObject::invokeMethod(this, [this]() { onJoyAngStep(-5); },  Qt::QueuedConnection); break;
-        case JOY_BTN_R2:
-          QMetaObject::invokeMethod(this, [this]() { onJoyAngStep(+5); },  Qt::QueuedConnection); break;
         default: break;
       }
     }
@@ -560,7 +575,6 @@ void DashboardWindow::onJoyStop() {
 }
 
 void DashboardWindow::onJoyTorch() {
-  // Simulate a click — reuses all existing torch toggle logic and button styling
   torch_btn_->click();
 }
 
@@ -569,7 +583,6 @@ void DashboardWindow::onJoyReconnect() {
 }
 
 void DashboardWindow::onJoyStartTrial() {
-  // Simulate a click on the recording button — toggles start/stop just like the GUI button
   rec_btn_->click();
 }
 

@@ -3,7 +3,6 @@ from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 from ament_index_python.packages import get_package_share_directory
-
 import os
 
 
@@ -15,7 +14,6 @@ def generate_launch_description():
         'launch',
         'sllidar_a1_launch.py'
     )
-
     lidar_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(sllidar_launch_path)
     )
@@ -26,7 +24,6 @@ def generate_launch_description():
         executable='base_controller',
         name='pioneer_base',
         output='screen',
-        # pass through the ARIA argument for the serial port
         arguments=['-robotPort', '/dev/ttyS0'],
     )
 
@@ -37,10 +34,10 @@ def generate_launch_description():
         output='screen',
         parameters=[{
             'laptop_user': 'kush',
-            'laptop_ip': '192.168.1.8',
-            'laptop_dir': '~/bags',
-            'robot_dir': '/home/easel/bags',
-            'scan_topic': '/scan',
+            'laptop_ip':   '192.168.1.17',
+            'laptop_dir':  '~/bags',
+            'robot_dir':   '/home/easel/bags',
+            'scan_topic':  '/scan',
         }]
     )
 

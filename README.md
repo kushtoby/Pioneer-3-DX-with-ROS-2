@@ -11,7 +11,7 @@ That original repo focused on a baseline bringup (base control + LiDAR + RViz + 
 - Headless bringup on boot (`systemd`) for field use
 - Dual-camera pipeline (front OAK-D-Pro mono IR + rear USB camera)
 - Standalone Qt operator dashboard (front IR mono + PiP rear + mini LiDAR + teleop + torch)
-- Joystick (PS-style) control with deadzone, speed steps, torch, and trial recording buttons
+- Joystick (PS4 DualShock) control with deadzone, speed steps, torch, and trial recording buttons
 - Per-trial LiDAR rosbag recording with automatic transfer to laptop
 - Torch/cue light toggle via Pioneer DIGOUT (OD6) + relay, controlled from dashboard
 - Laptop-first ops workflow (multi-machine ROS 2 + repeatable commands)
@@ -32,7 +32,7 @@ That original repo focused on a baseline bringup (base control + LiDAR + RViz + 
 - Insignia 4-port powered USB hub — mounted on robot base for RPLIDAR + rear camera
 - 5V 1-channel relay module (optocoupler isolated) — wired to Pioneer User I/O OD6 (pin 14)
 - SEAMAGIC rechargeable work light — wired through relay for torch toggle
-- PS-style USB/Bluetooth gamepad (e.g. DualShock or clone) — on laptop
+- PS4 DualShock 4 (product 054C:09CC) — on laptop
 - Laptop on same network for operation
 
 ## 0.2 Network
@@ -43,7 +43,8 @@ That original repo focused on a baseline bringup (base control + LiDAR + RViz + 
   - `rmw_cyclonedds_cpp`
   - subnet discovery
 
-> **Note:** If IPs change (different network), update `laptop_ip` in `src/bag_recorder.cpp`
+> **Note:** If IPs change (different network), update `laptop_ip` in
+> `launch/pioneer3_bringup.launch.py` AND `src/bag_recorder.cpp` (default fallback),
 > and the `CYCLONEDDS_URI` peer address in `~/.bashrc` on both machines.
 
 ## 0.3 Workspace layout
@@ -101,7 +102,7 @@ cd ~/ros2_ws/src
 git clone https://github.com/Slamtec/sllidar_ros2.git
 ```
 
-> If your LiDAR ever shows `SL_RESULT_OPERATION_TIMEOUT`, see Troubleshooting §11.2.
+> If your LiDAR ever shows `SL_RESULT_OPERATION_TIMEOUT`, see Troubleshooting §12.4.
 
 ## 2.2 Front camera (OAK‑D‑Pro): `depthai_ros_driver`
 ```bash
@@ -195,8 +196,8 @@ ros2 daemon stop
 ros2 daemon start
 ```
 
-> **When you change networks**, both IPs change. Update `CYCLONEDDS_URI` on both machines
-> and `laptop_ip` in `src/bag_recorder.cpp`, then rebuild pioneer3 on the robot.
+> **When you change networks**, both IPs change. Update `CYCLONEDDS_URI` on both machines,
+> `laptop_ip` in `launch/pioneer3_bringup.launch.py`, and rebuild pioneer3 on the robot.
 
 ---
 
@@ -224,13 +225,14 @@ IR flood enabled instead of the RGB camera.
 The pipeline type is set to `RGBStereo` in `config/oak_rgb_only.yaml`, which enables both the RGB
 and the mono cameras. The IR flood is set to 1200 mA.
 
-**Dashboard default topic** (already set in code):
+**Dashboard default front topic:**
 ```
 /oak/left/image_raw/compressed
 ```
 
 This gives a clear greyscale image in complete darkness. The RGB feed remains available at
-`/oak/rgb/image_raw/compressed` if color is needed.
+`/oak/rgb/image_raw/compressed` if color is needed — change the Front topic field and click
+Apply / Reconnect.
 
 ### Why not RGB in low light?
 The OAK-D-Pro RGB sensor has an IR cut filter — it physically blocks IR light. The mono cameras
@@ -341,21 +343,26 @@ Dashboard defaults:
 > **Important:** Run the dashboard from a terminal physically open on your laptop desktop,
 > not from an SSH session. SSH sessions cannot open GUI windows.
 
-## 8.3 Joystick controls (PS-style gamepad)
+## 8.3 Joystick controls (PS4 DualShock 4)
 
-| Button | Action |
+| Control | Action |
 |---|---|
 | Left stick Y | Forward / Back |
 | Left stick X | Turn left / Right |
+| D-pad up/down | Forward / Back (same as left stick Y) |
+| D-pad left/right | Turn left / Right (same as left stick X) |
 | ○ | STOP (emergency) |
 | ✕ | Torch ON / OFF toggle |
-| □ | START / STOP TRIAL (rosbag recording) |
+| □ | ACQUIRE / END (rosbag recording) |
 | △ | Apply / Reconnect topics |
 | L1 / R1 | Linear speed −/+ |
-| L2 / R2 | Angular speed −/+ |
+| L2 / R2 | Angular speed −/+ (analog, fires on half-press) |
 
-**Deadzone:** `JOY_DEADZONE = 12000` (37% of stick travel). Left stick at neutral → robot actively
-brakes. Increase deadzone in `dashboard_window.hpp` if stick drift causes unwanted movement.
+**Deadzone:** `JOY_DEADZONE = 4000` in `dashboard_window.hpp`. Left stick at neutral → robot
+stops. Increase to `8000`–`12000` if stick drift causes unwanted creep at rest.
+
+**Deadman:** teleop must be enabled via the GUI checkbox. Joystick axes and buttons only take
+effect when "Enable teleop (deadman)" is checked.
 
 ---
 
@@ -366,7 +373,7 @@ Service provided by base controller:
 - `/pioneer_base/torch_off` — 3-pulse sequence, cycles light to OFF
 
 The light cycles: High → Low → Strobe → Off. Before trials, manually cycle to Off.
-The dashboard ON button will always bring it to High on first press.
+The dashboard TORCH ON button will always bring it to High on first press.
 
 Test from laptop:
 ```bash
@@ -396,12 +403,16 @@ AUX1 power must be enabled on the Pioneer User Control Panel (press AUX1 until r
 # 10) Trial recording (LiDAR rosbag)
 
 ## 10.1 How it works
-- **⏺ START TRIAL** (dashboard button or joystick □): calls `/bag_recorder/start_recording` —
+- **⏺ ACQUIRE** (dashboard button or joystick □): calls `/bag_recorder/start_recording` —
   starts `ros2 bag record /scan` with a timestamped name under `/home/easel/bags/`
-- **⏹ STOP TRIAL** (dashboard button or joystick □): calls `/bag_recorder/stop_recording` —
+- **⏹ END** (dashboard button or joystick □): calls `/bag_recorder/stop_recording` —
   flushes the bag cleanly, then `rsync`s to `kush@192.168.1.17:~/bags/` automatically
 
 Bags are named `session_YYYYMMDD_HHMMSS` — every trial uniquely identified.
+
+> **Recording `/cmd_vel` as well:** to also capture controller input alongside the scan,
+> edit `src/bag_recorder.cpp` and change the `execlp` call to pass both topics:
+> `scan_topic_.c_str(), "/cmd_vel",` before the `-o` flag. Rebuild pioneer3 on robot.
 
 ## 10.2 Prerequisites (one-time SSH key setup, robot → laptop)
 ```bash
@@ -426,13 +437,10 @@ ros2 bag info ~/bags/session_<timestamp>
 | Parameter | Default | Description |
 |---|---|---|
 | `laptop_user` | `kush` | Username on laptop for rsync |
-| `laptop_ip` | `192.168.1.17` | Laptop IP — update when network changes |
+| `laptop_ip` | `192.168.1.17` | Laptop IP — update in `launch/pioneer3_bringup.launch.py` when network changes |
 | `laptop_dir` | `~/bags` | Destination on laptop |
 | `robot_dir` | `/home/easel/bags` | Where bags are saved on robot |
 | `scan_topic` | `/scan` | Topic to record |
-
-> **When laptop IP changes:** update `laptop_ip` default in `src/bag_recorder.cpp`,
-> rebuild `pioneer3` on the robot, restart the service.
 
 ---
 
@@ -497,10 +505,7 @@ X forwarding. Open a terminal **physically on your laptop desktop** and run the 
 
 ## 12.3 LiDAR not showing in dashboard widget
 ```bash
-# Confirm /scan is publishing:
 ros2 topic hz /scan --window 50
-
-# Confirm dashboard subscribed:
 ros2 node info /pioneer_dashboard_app | grep scan
 ```
 
@@ -513,14 +518,13 @@ sudo systemctl restart pioneer_robot.service
 ```
 
 ## 12.5 Bag rsync fails after network change
-The laptop IP is hardcoded in `src/bag_recorder.cpp` (`laptop_ip` default). Update it, rebuild
-`pioneer3` on the robot, restart the service. Also re-run `ssh-copy-id` if the laptop's SSH host
-key changed.
+Update `laptop_ip` in `launch/pioneer3_bringup.launch.py`, rebuild pioneer3 on the robot,
+restart the service. Also re-run `ssh-copy-id` if the laptop's SSH host key changed.
 
 ## 12.6 Joystick stick drift causing robot to creep at neutral
 Increase `JOY_DEADZONE` in `pioneer_dashboard_app/include/pioneer_dashboard_app/dashboard_window.hpp`:
 ```cpp
-static constexpr int JOY_DEADZONE = 12000;  // increase to 16000 if still drifting
+static constexpr int JOY_DEADZONE = 4000;  // increase to 8000–12000 if drifting
 ```
 Rebuild dashboard only (§11.3).
 
@@ -538,16 +542,35 @@ pkill -f oak_image_republisher || true
 sudo systemctl restart pioneer_robot.service
 ```
 
+## 12.9 Joystick not detected
+```bash
+ls /dev/input/js0
+cat /proc/bus/input/devices | grep -A 4 "js\|Joystick\|Controller"
+```
+
 ---
 
-# Appendix A — Known-good topic names and QoS
+# Appendix A — Pioneer 3-DX speed specifications
+
+| Parameter | Value |
+|---|---|
+| Max continuous speed | 1.2 m/s |
+| Peak speed | 1.6 m/s |
+| ARIA `setTransVelMax` in `base_controller.cpp` | 1200 mm/s (1.2 m/s) |
+| ARIA `setRotVelMax` in `base_controller.cpp` | 300 deg/s |
+| Dashboard linear slider range | 0 – 1.20 m/s (default 0.80 m/s) |
+| Dashboard angular slider range | 0 – 3.00 rad/s (default 1.20 rad/s) |
+
+---
+
+# Appendix B — Known-good topic names and QoS
 
 When the robot stack is healthy, you should see these from the laptop:
 
-## A.1 Required topics
+## B.1 Required topics
 - LiDAR scan: `/scan` (`sensor_msgs/msg/LaserScan`)
-- Front mono IR: `/oak/left/image_raw/compressed` (`sensor_msgs/msg/CompressedImage`)
-- Front RGB (available but not default): `/oak/rgb/image_raw/compressed`
+- Front mono IR: `/oak/left/image_raw/compressed` (`sensor_msgs/msg/CompressedImage`) ← **default**
+- Front RGB (available, not default): `/oak/rgb/image_raw/compressed`
 - Rear RGB: `/rear/image_raw` (`sensor_msgs/msg/Image`)
 - Velocity command: `/cmd_vel` (`geometry_msgs/msg/Twist`)
 - Torch ON service: `/pioneer_base/torch_pulse` (`std_srvs/srv/Trigger`)
@@ -560,33 +583,31 @@ ros2 topic list -t | egrep "(/scan|/oak|/rear|/cmd_vel)"
 ros2 service list | egrep "(torch|bag_recorder)"
 ```
 
-## A.2 QoS expectations
+## B.2 QoS expectations
 - `/scan` publisher: RELIABLE — subscriber must also be RELIABLE
 - Image topics: RELIABLE (dashboard subscribes RELIABLE)
 
-```bash
-ros2 topic info /scan -v | head -n 20
-```
-
-## A.3 Health check (fast)
+## B.3 Health check (fast)
 ```bash
 ros2 topic hz /scan --window 50
 ros2 node info /pioneer_dashboard_app | sed -n '1,90p'
+ros2 service list | grep -E "(torch|bag_recorder)"
 ```
 
 ---
 
-# Appendix B — Day-of-experiment quick start
+# Appendix C — Day-of-experiment quick start
 
-## B.1 Robot (power-on)
+## C.1 Robot (power-on)
 1. Power on Pioneer 3-DX
-2. Wait ~60–90 seconds for systemd bringup
-3. Confirm running (optional):
+2. Press **AUX1** on User Control Panel until red LED lights (enables 5V for relay)
+3. Wait ~60–90 seconds for systemd bringup
+4. Confirm running (optional):
 ```bash
 ssh -t easel@192.168.1.11 'systemctl status pioneer_robot.service --no-pager'
 ```
 
-## B.2 Laptop (operator)
+## C.2 Laptop (operator)
 Open a terminal **on the desktop** (not SSH):
 ```bash
 # Verify feeds
@@ -597,11 +618,11 @@ ros2 topic hz /scan --window 50
 ros2 run pioneer_dashboard_app pioneer_dashboard_app
 ```
 
-## B.3 If something is missing
+## C.3 If something is missing
 - No topics at all → check `CYCLONEDDS_URI` peer IPs, run `ros2 daemon stop && ros2 daemon start`
 - `/scan` missing or unstable → disable ModemManager on robot (§12.4)
 - Camera missing → replug USB cameras and restart service
-- Bags not transferring to laptop → check `laptop_ip` in bag_recorder, check SSH key (§10.2)
+- Bags not transferring to laptop → check `laptop_ip` in `launch/pioneer3_bringup.launch.py`, check SSH key (§10.2)
 
 Restart service (from laptop):
 ```bash
@@ -610,7 +631,7 @@ ssh -t easel@192.168.1.11 'sudo systemctl restart pioneer_robot.service'
 
 ---
 
-# Appendix C — OAK-D-Pro camera configuration reference
+# Appendix D — OAK-D-Pro camera configuration reference
 
 Configuration file: `config/oak_rgb_only.yaml`
 
@@ -621,7 +642,7 @@ Key parameters for low-light operation:
 | `i_pipeline_type` | init | `RGBStereo` | Enables mono left/right cameras |
 | `i_enable_ir` | init | `true` | Required to use IR flood |
 | `i_floodlight_brightness` | init | `1200` | IR flood mA (0–1500); restart required to change |
-| `i_laser_dot_brightness` | init | `0` | Depth projector — leave off for RGB-only use |
+| `i_laser_dot_brightness` | init | `0` | Depth projector — leave off |
 | `i_fps` | init | `10.0` | Lower FPS = more photons per frame |
 | `rgb.r_exposure` | runtime | `33000` | Max shutter (µs); tune via rqt live |
 | `rgb.r_iso` | runtime | `1600` | Max gain; tune via rqt live |

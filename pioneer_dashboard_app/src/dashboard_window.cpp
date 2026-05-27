@@ -584,10 +584,12 @@ void DashboardWindow::onJoyDrive(DriveCmd cmd) {
 
 void DashboardWindow::onJoyLinStep(int delta) {
   lin_slider_->setValue(lin_slider_->value() + delta);
+  publishEvent(delta > 0 ? "JOY_LIN_SPEED_UP" : "JOY_LIN_SPEED_DOWN");
 }
 
 void DashboardWindow::onJoyAngStep(int delta) {
   ang_slider_->setValue(ang_slider_->value() + delta);
+  publishEvent(delta > 0 ? "JOY_ANG_SPEED_UP" : "JOY_ANG_SPEED_DOWN");
 }
 
 void DashboardWindow::onJoyStop() {

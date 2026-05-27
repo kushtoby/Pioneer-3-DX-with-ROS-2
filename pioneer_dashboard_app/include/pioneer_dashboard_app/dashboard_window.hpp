@@ -20,6 +20,7 @@
 #include <sensor_msgs/msg/compressed_image.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <geometry_msgs/msg/twist.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <std_srvs/srv/trigger.hpp>
 
 #include "pioneer_dashboard_app/lidar_widget.hpp"
@@ -57,6 +58,9 @@ private:
   void setTorchButtonState(bool is_on);
   void setRecordingState(bool is_recording);
 
+  // Operator event publisher helper
+  void publishEvent(const std::string& event);
+
   // ROS callbacks
   void frontImgCb(const sensor_msgs::msg::Image::SharedPtr msg);
   void frontCompCb(const sensor_msgs::msg::CompressedImage::SharedPtr msg);
@@ -86,9 +90,9 @@ private:
   static constexpr int JOY_AXIS_R2       = 5;  // R2 analog:     rest=-32767, pressed=+32767
   static constexpr int JOY_AXIS_DPADX    = 6;  // D-pad X:       left=-32767, right=+32767
   static constexpr int JOY_AXIS_DPADY    = 7;  // D-pad Y:       up=-32767,   down=+32767
-  static constexpr int JOY_BTN_X         = 0;  // Cross (✕)  -> torch
-  static constexpr int JOY_BTN_O         = 1;  // Circle (○) -> stop
-  static constexpr int JOY_BTN_SQ        = 2;  // Square (□) -> acquire/end
+  static constexpr int JOY_BTN_X         = 0;  // Cross (✕)    -> torch
+  static constexpr int JOY_BTN_O         = 1;  // Circle (○)   -> stop
+  static constexpr int JOY_BTN_SQ        = 2;  // Square (□)   -> acquire/end
   static constexpr int JOY_BTN_TRI       = 3;  // Triangle (△) -> reconnect
   static constexpr int JOY_BTN_L1        = 4;  // L1 -> lin speed -
   static constexpr int JOY_BTN_R1        = 5;  // R1 -> lin speed +
@@ -114,6 +118,7 @@ private:
 
   // ROS interfaces
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr              cmd_pub_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr                  event_pub_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr             front_sub_;
   rclcpp::Subscription<sensor_msgs::msg::CompressedImage>::SharedPtr   front_comp_sub_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr             rear_sub_;

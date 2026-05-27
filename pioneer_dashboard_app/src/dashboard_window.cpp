@@ -10,6 +10,7 @@
 
 #include <cv_bridge/cv_bridge.hpp>
 #include <opencv2/imgproc.hpp>
+#include <std_msgs/msg/string.hpp>
 
 namespace pioneer_dashboard_app {
 
@@ -165,6 +166,7 @@ void DashboardWindow::setupUi() {
         std::make_shared<std_srvs::srv::Trigger::Request>());
       torch_is_on_ = true;
       setTorchButtonState(true);
+      publishEvent("TORCH_ON");
     } else {
       if (!torch_off_client_) return;
       RCLCPP_INFO(node_->get_logger(), "TORCH: sending OFF sequence");
@@ -172,6 +174,7 @@ void DashboardWindow::setupUi() {
         std::make_shared<std_srvs::srv::Trigger::Request>());
       torch_is_on_ = false;
       setTorchButtonState(false);
+      publishEvent("TORCH_OFF");
     }
   });
 
@@ -217,6 +220,7 @@ void DashboardWindow::setupUi() {
         std::make_shared<std_srvs::srv::Trigger::Request>());
       recording_ = true;
       setRecordingState(true);
+      publishEvent("ACQUIRE");
     } else {
       if (!rec_stop_client_) return;
       RCLCPP_INFO(node_->get_logger(), "BAG: sending stop_recording");
@@ -224,6 +228,7 @@ void DashboardWindow::setupUi() {
         std::make_shared<std_srvs::srv::Trigger::Request>());
       recording_ = false;
       setRecordingState(false);
+      publishEvent("END");
     }
   });
 
@@ -390,6 +395,9 @@ void DashboardWindow::onApplyTopics() {
   cmd_pub_ = node_->create_publisher<geometry_msgs::msg::Twist>(
     cmdvel_topic_->text().toStdString(), rclcpp::QoS(10));
 
+  event_pub_ = node_->create_publisher<std_msgs::msg::String>(
+    "/operator_events", rclcpp::QoS(100).reliable());
+
   torch_client_     = node_->create_client<std_srvs::srv::Trigger>("/pioneer_base/torch_pulse");
   torch_off_client_ = node_->create_client<std_srvs::srv::Trigger>("/pioneer_base/torch_off");
   rec_start_client_ = node_->create_client<std_srvs::srv::Trigger>("/bag_recorder/start_recording");
@@ -424,6 +432,14 @@ void DashboardWindow::onApplyTopics() {
     std::bind(&DashboardWindow::scanCb, this, std::placeholders::_1));
 }
 
+void DashboardWindow::publishEvent(const std::string& event) {
+  if (!event_pub_) return;
+  std_msgs::msg::String msg;
+  msg.data = event;
+  event_pub_->publish(msg);
+  RCLCPP_INFO(node_->get_logger(), "EVENT: %s", event.c_str());
+}
+
 void DashboardWindow::publishStop() {
   if (!cmd_pub_) return;
   cmd_pub_->publish(geometry_msgs::msg::Twist());
@@ -450,17 +466,17 @@ void DashboardWindow::onTeleopTick() {
   else publishFromState();
 }
 
-void DashboardWindow::onFwdPressed()    { if (enable_teleop_->isChecked()) drive_ = DriveCmd::FWD; }
-void DashboardWindow::onBackPressed()   { if (enable_teleop_->isChecked()) drive_ = DriveCmd::BACK; }
-void DashboardWindow::onLeftPressed()   { if (enable_teleop_->isChecked()) drive_ = DriveCmd::LEFT; }
-void DashboardWindow::onRightPressed()  { if (enable_teleop_->isChecked()) drive_ = DriveCmd::RIGHT; }
+void DashboardWindow::onFwdPressed()    { if (enable_teleop_->isChecked()) { drive_ = DriveCmd::FWD;  publishEvent("BTN_FWD_PRESS"); } }
+void DashboardWindow::onBackPressed()   { if (enable_teleop_->isChecked()) { drive_ = DriveCmd::BACK; publishEvent("BTN_BACK_PRESS"); } }
+void DashboardWindow::onLeftPressed()   { if (enable_teleop_->isChecked()) { drive_ = DriveCmd::LEFT; publishEvent("BTN_LEFT_PRESS"); } }
+void DashboardWindow::onRightPressed()  { if (enable_teleop_->isChecked()) { drive_ = DriveCmd::RIGHT; publishEvent("BTN_RIGHT_PRESS"); } }
 
-void DashboardWindow::onFwdReleased()   { drive_ = DriveCmd::STOP; publishStop(); }
-void DashboardWindow::onBackReleased()  { drive_ = DriveCmd::STOP; publishStop(); }
-void DashboardWindow::onLeftReleased()  { drive_ = DriveCmd::STOP; publishStop(); }
-void DashboardWindow::onRightReleased() { drive_ = DriveCmd::STOP; publishStop(); }
+void DashboardWindow::onFwdReleased()   { drive_ = DriveCmd::STOP; publishStop(); publishEvent("BTN_FWD_RELEASE"); }
+void DashboardWindow::onBackReleased()  { drive_ = DriveCmd::STOP; publishStop(); publishEvent("BTN_BACK_RELEASE"); }
+void DashboardWindow::onLeftReleased()  { drive_ = DriveCmd::STOP; publishStop(); publishEvent("BTN_LEFT_RELEASE"); }
+void DashboardWindow::onRightReleased() { drive_ = DriveCmd::STOP; publishStop(); publishEvent("BTN_RIGHT_RELEASE"); }
 
-void DashboardWindow::onStopClicked()   { drive_ = DriveCmd::STOP; publishStop(); }
+void DashboardWindow::onStopClicked()   { drive_ = DriveCmd::STOP; publishStop(); publishEvent("BTN_STOP"); }
 
 // -------- Joystick thread --------
 void DashboardWindow::joystickThreadFn() {
@@ -556,6 +572,14 @@ void DashboardWindow::onJoyDrive(DriveCmd cmd) {
   back_->setDown(cmd == DriveCmd::BACK);
   left_->setDown(cmd == DriveCmd::LEFT);
   right_->setDown(cmd == DriveCmd::RIGHT);
+
+  switch (cmd) {
+    case DriveCmd::FWD:   publishEvent("JOY_FWD");   break;
+    case DriveCmd::BACK:  publishEvent("JOY_BACK");  break;
+    case DriveCmd::LEFT:  publishEvent("JOY_LEFT");  break;
+    case DriveCmd::RIGHT: publishEvent("JOY_RIGHT"); break;
+    case DriveCmd::STOP:  publishEvent("JOY_STOP");  break;
+  }
 }
 
 void DashboardWindow::onJoyLinStep(int delta) {
@@ -572,6 +596,7 @@ void DashboardWindow::onJoyStop() {
   fwd_->setDown(false); back_->setDown(false);
   left_->setDown(false); right_->setDown(false);
   publishStop();
+  publishEvent("JOY_EMERGENCY_STOP");
 }
 
 void DashboardWindow::onJoyTorch() {

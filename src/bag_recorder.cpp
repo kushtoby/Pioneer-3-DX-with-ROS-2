@@ -33,7 +33,7 @@ public:
                 std::placeholders::_1, std::placeholders::_2));
 
     RCLCPP_INFO(this->get_logger(), "BagRecorder ready. Services: ~/start_recording, ~/stop_recording");
-    RCLCPP_INFO(this->get_logger(), "Recording topics: %s /cmd_vel", scan_topic_.c_str());
+    RCLCPP_INFO(this->get_logger(), "Recording topics: %s /cmd_vel /operator_events", scan_topic_.c_str());
   }
 
 private:
@@ -65,10 +65,11 @@ private:
     }
 
     if (bag_pid_ == 0) {
-      // Child: exec ros2 bag record — capture /scan AND /cmd_vel
+      // Child: exec ros2 bag record — capture /scan, /cmd_vel, and /operator_events
       ::execlp("ros2", "ros2", "bag", "record",
                scan_topic_.c_str(),
                "/cmd_vel",
+               "/operator_events",
                "-o", current_bag_.c_str(),
                nullptr);
       ::_exit(1); // exec failed

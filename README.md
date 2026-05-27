@@ -12,7 +12,7 @@ That original repo focused on a baseline bringup (base control + LiDAR + RViz + 
 - Dual-camera pipeline (front OAK-D-Pro mono IR + rear USB camera)
 - Standalone Qt operator dashboard (front IR mono + PiP rear + mini LiDAR + teleop + torch)
 - Joystick (PS4 DualShock) control with deadzone, speed steps, torch, and trial recording buttons
-- Per-trial LiDAR rosbag recording with automatic transfer to laptop
+- Per-trial rosbag recording (LiDAR + velocity + operator events) with automatic transfer to laptop
 - Torch/cue light toggle via Pioneer DIGOUT (OD6) + relay, controlled from dashboard
 - Laptop-first ops workflow (multi-machine ROS 2 + repeatable commands)
 - Physical sensor mast (monopod + stack light + cue light + machined aluminum plates)
@@ -345,18 +345,28 @@ Dashboard defaults:
 
 ## 8.3 Joystick controls (PS4 DualShock 4)
 
-| Control | Action |
+| Control | Action | `/operator_events` string |
+|---|---|---|
+| Left stick Y | Forward / Back | `JOY_FWD` / `JOY_BACK` / `JOY_STOP` |
+| Left stick X | Turn left / Right | `JOY_LEFT` / `JOY_RIGHT` / `JOY_STOP` |
+| D-pad up/down | Forward / Back (same as left stick Y) | `JOY_FWD` / `JOY_BACK` / `JOY_STOP` |
+| D-pad left/right | Turn left / Right (same as left stick X) | `JOY_LEFT` / `JOY_RIGHT` / `JOY_STOP` |
+| ○ | Emergency stop | `JOY_EMERGENCY_STOP` |
+| ✕ | Torch ON / OFF toggle | `TORCH_ON` / `TORCH_OFF` |
+| □ | ACQUIRE / END (rosbag recording) | `ACQUIRE` / `END` |
+| △ | Apply / Reconnect topics | — |
+| L1 / R1 | Linear speed −/+ | `JOY_LIN_SPEED_DOWN` / `JOY_LIN_SPEED_UP` |
+| L2 / R2 | Angular speed −/+ (analog, fires on half-press) | `JOY_ANG_SPEED_DOWN` / `JOY_ANG_SPEED_UP` |
+
+GUI buttons also publish events:
+
+| Button | `/operator_events` string |
 |---|---|
-| Left stick Y | Forward / Back |
-| Left stick X | Turn left / Right |
-| D-pad up/down | Forward / Back (same as left stick Y) |
-| D-pad left/right | Turn left / Right (same as left stick X) |
-| ○ | STOP (emergency) |
-| ✕ | Torch ON / OFF toggle |
-| □ | ACQUIRE / END (rosbag recording) |
-| △ | Apply / Reconnect topics |
-| L1 / R1 | Linear speed −/+ |
-| L2 / R2 | Angular speed −/+ (analog, fires on half-press) |
+| ▲ / ▼ / ⟲ / ⟳ press | `BTN_FWD_PRESS` / `BTN_BACK_PRESS` / `BTN_LEFT_PRESS` / `BTN_RIGHT_PRESS` |
+| ▲ / ▼ / ⟲ / ⟳ release | `BTN_FWD_RELEASE` / `BTN_BACK_RELEASE` / `BTN_LEFT_RELEASE` / `BTN_RIGHT_RELEASE` |
+| STOP | `BTN_STOP` |
+| TORCH ON / TORCH OFF | `TORCH_ON` / `TORCH_OFF` |
+| ACQUIRE / END | `ACQUIRE` / `END` |
 
 **Deadzone:** `JOY_DEADZONE = 4000` in `dashboard_window.hpp`. Left stick at neutral → robot
 stops. Increase to `8000`–`12000` if stick drift causes unwanted creep at rest.
@@ -404,15 +414,19 @@ AUX1 power must be enabled on the Pioneer User Control Panel (press AUX1 until r
 
 ## 10.1 How it works
 - **⏺ ACQUIRE** (dashboard button or joystick □): calls `/bag_recorder/start_recording` —
-  starts `ros2 bag record /scan` with a timestamped name under `/home/easel/bags/`
+  starts `ros2 bag record` with a timestamped name under `/home/easel/bags/`
 - **⏹ END** (dashboard button or joystick □): calls `/bag_recorder/stop_recording` —
   flushes the bag cleanly, then `rsync`s to `kush@192.168.1.17:~/bags/` automatically
 
-Bags are named `session_YYYYMMDD_HHMMSS` — every trial uniquely identified.
+Each bag records three topics:
 
-> **Recording `/cmd_vel` as well:** to also capture controller input alongside the scan,
-> edit `src/bag_recorder.cpp` and change the `execlp` call to pass both topics:
-> `scan_topic_.c_str(), "/cmd_vel",` before the `-o` flag. Rebuild pioneer3 on robot.
+| Topic | Type | Contents |
+|---|---|---|
+| `/scan` | `sensor_msgs/msg/LaserScan` | LiDAR data |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Velocity commands sent to robot |
+| `/operator_events` | `std_msgs/msg/String` | Timestamped log of every button/joystick action |
+
+Bags are named `session_YYYYMMDD_HHMMSS` — every trial uniquely identified.
 
 ## 10.2 Prerequisites (one-time SSH key setup, robot → laptop)
 ```bash

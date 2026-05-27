@@ -102,7 +102,7 @@ cd ~/ros2_ws/src
 git clone https://github.com/Slamtec/sllidar_ros2.git
 ```
 
-> If your LiDAR ever shows `SL_RESULT_OPERATION_TIMEOUT`, see Troubleshooting §12.4.
+> If your LiDAR ever shows `SL_RESULT_OPERATION_TIMEOUT`, see Troubleshooting §13.4.
 
 ## 2.2 Front camera (OAK‑D‑Pro): `depthai_ros_driver`
 ```bash
@@ -458,9 +458,131 @@ ros2 bag info ~/bags/session_<timestamp>
 
 ---
 
-# 11) Laptop-first Git workflow (recommended)
+# 11) Working with bags manually (inspect, replay, extract)
 
-## 11.1 Edit on laptop → push
+Bags are transferred automatically to `~/bags/` on the laptop after each trial (§10).
+This section covers what to do with them afterward.
+
+## 11.1 Install MCAP support (laptop, one-time)
+```bash
+sudo apt install ros-jazzy-rosbag2-storage-mcap
+```
+
+Verify:
+```bash
+ros2 bag info --help   # mcap should appear in the storage list
+```
+
+## 11.2 Inspect a bag
+```bash
+ros2 bag info ~/bags/session_<timestamp>
+```
+Expected output: topic names, types, message counts, duration, start/end timestamps.
+
+Example from a 20-second trial:
+```
+Files:             session_20260527_154217_0.mcap
+Duration:          20.072973504s
+Messages:          565
+Topic information: Topic: /cmd_vel | Count: 398
+                   Topic: /operator_events | Count: 25
+                   Topic: /scan | Count: 142
+```
+
+## 11.3 Replay a bag (e.g. to re-examine LiDAR in dashboard)
+
+Terminal 1 — play the bag:
+```bash
+ros2 bag play ~/bags/session_<timestamp> --loop
+```
+
+Terminal 2 — open dashboard:
+```bash
+ros2 run pioneer_dashboard_app pioneer_dashboard_app
+```
+
+The LiDAR mini-view will animate the recorded scan data as if the robot were live.
+Set Scan topic to `/scan` and click **Apply / Reconnect**.
+
+Useful playback flags:
+```bash
+--rate 0.5            # half speed
+--start-offset 10.0   # skip first 10 s
+--topics /scan        # replay only one topic
+--start-paused        # pause at start; step with →
+```
+
+## 11.4 Echo operator events from a bag
+```bash
+ros2 bag play ~/bags/session_<timestamp> &
+ros2 topic echo /operator_events
+```
+This shows every ACQUIRE, END, TORCH_ON, JOY_FWD, etc. event with its timestamp —
+useful for aligning bag data against Qualisys motion capture timelines.
+
+## 11.5 Extract to CSV (for R / MATLAB)
+
+Install the `rosbags` Python library (no ROS sourcing needed):
+```bash
+pip install rosbags --break-system-packages
+```
+
+Save as `extract_bag.py` and run with `python3 extract_bag.py`:
+```python
+from rosbags.rosbag2 import Reader
+from rosbags.typesys import Stores, get_typestore
+import csv, pathlib
+
+bag_path = pathlib.Path('/home/kush/bags/session_<timestamp>')
+typestore = get_typestore(Stores.ROS2_JAZZY)
+
+with Reader(bag_path) as reader:
+    # cmd_vel → linear_x, angular_z per timestamp
+    with open('cmd_vel.csv', 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['timestamp_ns', 'linear_x', 'angular_z'])
+        for conn, ts, raw in reader.messages(connections=[
+                c for c in reader.connections if c.topic == '/cmd_vel']):
+            msg = typestore.deserialize_cdr(raw, conn.msgtype)
+            w.writerow([ts, msg.linear.x, msg.angular.z])
+
+    # operator_events → event string per timestamp
+    with open('operator_events.csv', 'w', newline='') as f:
+        w = csv.writer(f)
+        w.writerow(['timestamp_ns', 'event'])
+        for conn, ts, raw in reader.messages(connections=[
+                c for c in reader.connections if c.topic == '/operator_events']):
+            msg = typestore.deserialize_cdr(raw, conn.msgtype)
+            w.writerow([ts, msg.data])
+```
+
+Output: `cmd_vel.csv` and `operator_events.csv` ready to load in R or MATLAB.
+Timestamps are nanoseconds since Unix epoch — divide by `1e9` to get seconds.
+
+## 11.6 Filter / subset a bag
+```bash
+ros2 bag convert \
+  --input ~/bags/session_<timestamp> \
+  --output ~/bags/session_<timestamp>_filtered \
+  --output-options filter.yaml
+```
+
+`filter.yaml`:
+```yaml
+output_bags:
+  - uri: ~/bags/session_<timestamp>_filtered
+    storage_id: mcap
+    topics:
+      - /scan
+      - /cmd_vel
+      - /operator_events
+```
+
+---
+
+# 12) Laptop-first Git workflow (recommended)
+
+## 12.1 Edit on laptop → push
 ```bash
 cd ~/ros2_ws/src/pioneer3
 git pull    # always pull before editing
@@ -469,7 +591,7 @@ git commit -m "Describe your change"
 git push
 ```
 
-## 11.2 Robot pulls + rebuild + restart service
+## 12.2 Robot pulls + rebuild + restart service
 ```bash
 ssh -t easel@192.168.1.11 '
   source /opt/ros/jazzy/setup.bash &&
@@ -481,7 +603,7 @@ ssh -t easel@192.168.1.11 '
 '
 ```
 
-## 11.3 Rebuild dashboard on laptop only
+## 12.3 Rebuild dashboard on laptop only
 ```bash
 cd ~/ros2_ws
 colcon build --symlink-install \
@@ -494,9 +616,9 @@ No robot-side rebuild or restart needed for dashboard-only changes.
 
 ---
 
-# 12) Troubleshooting (field-focused)
+# 13) Troubleshooting (field-focused)
 
-## 12.1 No topics visible on laptop after network change
+## 13.1 No topics visible on laptop after network change
 CycloneDDS multicast is unreliable across different routers. Fix: set static peer IPs.
 
 ```bash
@@ -513,17 +635,17 @@ ros2 topic list
 
 Do the same on the robot's `start_pioneer_robot.sh` pointing at the laptop IP, then restart the service.
 
-## 12.2 Dashboard opens then immediately closes
+## 13.2 Dashboard opens then immediately closes
 You're running it from an SSH terminal. GUI applications cannot open windows over SSH without
 X forwarding. Open a terminal **physically on your laptop desktop** and run the dashboard from there.
 
-## 12.3 LiDAR not showing in dashboard widget
+## 13.3 LiDAR not showing in dashboard widget
 ```bash
 ros2 topic hz /scan --window 50
 ros2 node info /pioneer_dashboard_app | grep scan
 ```
 
-## 12.4 LiDAR timeout / SL_RESULT_OPERATION_TIMEOUT
+## 13.4 LiDAR timeout / SL_RESULT_OPERATION_TIMEOUT
 ModemManager is grabbing `/dev/ttyUSB0`. On robot:
 ```bash
 sudo systemctl stop ModemManager || true
@@ -531,32 +653,32 @@ sudo systemctl disable ModemManager || true
 sudo systemctl restart pioneer_robot.service
 ```
 
-## 12.5 Bag rsync fails after network change
+## 13.5 Bag rsync fails after network change
 Update `laptop_ip` in `launch/pioneer3_bringup.launch.py`, rebuild pioneer3 on the robot,
 restart the service. Also re-run `ssh-copy-id` if the laptop's SSH host key changed.
 
-## 12.6 Joystick stick drift causing robot to creep at neutral
+## 13.6 Joystick stick drift causing robot to creep at neutral
 Increase `JOY_DEADZONE` in `pioneer_dashboard_app/include/pioneer_dashboard_app/dashboard_window.hpp`:
 ```cpp
 static constexpr int JOY_DEADZONE = 4000;  // increase to 8000–12000 if drifting
 ```
-Rebuild dashboard only (§11.3).
+Rebuild dashboard only (§12.3).
 
-## 12.7 Front camera dark / no image in low light
+## 13.7 Front camera dark / no image in low light
 The OAK-D-Pro RGB camera has an IR cut filter and cannot benefit from IR illumination.
 Use the mono left camera + IR flood instead:
 - Set dashboard Front topic to `/oak/left/image_raw/compressed`
 - Ensure `i_pipeline_type: RGBStereo` and `i_floodlight_brightness: 1200` in `config/oak_rgb_only.yaml`
 - Restart robot service after yaml changes
 
-## 12.8 Duplicate node-name warnings (image_republisher)
+## 13.8 Duplicate node-name warnings (image_republisher)
 ```bash
 pkill -f "image_transport republish" || true
 pkill -f oak_image_republisher || true
 sudo systemctl restart pioneer_robot.service
 ```
 
-## 12.9 Joystick not detected
+## 13.9 Joystick not detected
 ```bash
 ls /dev/input/js0
 cat /proc/bus/input/devices | grep -A 4 "js\|Joystick\|Controller"
@@ -634,7 +756,7 @@ ros2 run pioneer_dashboard_app pioneer_dashboard_app
 
 ## C.3 If something is missing
 - No topics at all → check `CYCLONEDDS_URI` peer IPs, run `ros2 daemon stop && ros2 daemon start`
-- `/scan` missing or unstable → disable ModemManager on robot (§12.4)
+- `/scan` missing or unstable → disable ModemManager on robot (§13.4)
 - Camera missing → replug USB cameras and restart service
 - Bags not transferring to laptop → check `laptop_ip` in `launch/pioneer3_bringup.launch.py`, check SSH key (§10.2)
 

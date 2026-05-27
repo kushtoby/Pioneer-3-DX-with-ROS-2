@@ -12,6 +12,7 @@ set(OpenCV_DIR "/usr/lib/x86_64-linux-gnu/cmake/opencv4")
 find_package(OpenCV REQUIRED COMPONENTS core imgproc)
 
 find_package(std_srvs REQUIRED)
+find_package(std_msgs REQUIRED)
 
 set(CMAKE_AUTOMOC ON)
 find_package(Qt5 REQUIRED COMPONENTS Widgets)
@@ -34,6 +35,7 @@ ament_target_dependencies(pioneer_dashboard_app
   geometry_msgs
   cv_bridge
   std_srvs
+  std_msgs
 )
 
 target_link_libraries(pioneer_dashboard_app

@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <mutex>
+#include <vector>
 #include <atomic>
 #include <thread>
 #include <fcntl.h>
@@ -46,10 +47,34 @@ private:
   float pip_scale_{0.25f};
 };
 
+// v2: LiDAR fills the canvas; front/rear cameras stacked as PiP top-right.
+// The plot is fitted to the area left of the PiP column, so tiles never cover scan points.
+class LidarPipCanvas : public QWidget {
+  Q_OBJECT
+public:
+  explicit LidarPipCanvas(QWidget* parent = nullptr);
+  void setFrontFrame(const QImage& img);
+  void setRearFrame(const QImage& img);
+  void setScan(const sensor_msgs::msg::LaserScan& scan);
+
+protected:
+  void paintEvent(QPaintEvent* e) override;
+
+private:
+  std::mutex m_;
+  QImage front_, rear_;
+  float angle_min_{0.f};
+  float angle_inc_{0.f};
+  float range_max_{10.f};
+  std::vector<float> ranges_;
+  float pip_scale_{0.25f};
+};
+
 class DashboardWindow : public QMainWindow {
   Q_OBJECT
 public:
-  explicit DashboardWindow(std::shared_ptr<rclcpp::Node> node);
+  enum class Layout { V1, V2 };
+  explicit DashboardWindow(std::shared_ptr<rclcpp::Node> node, Layout layout = Layout::V1);
   ~DashboardWindow();
 
 private:
@@ -115,6 +140,7 @@ private slots:
 
 private:
   std::shared_ptr<rclcpp::Node> node_;
+  Layout layout_{Layout::V1};
 
   // ROS interfaces
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr              cmd_pub_;
@@ -145,6 +171,7 @@ private:
   // UI widgets
   VideoCanvas* video_{nullptr};
   LidarWidget* lidar_{nullptr};
+  LidarPipCanvas* lidar_pip_{nullptr};   // v2 only
   QPushButton* torch_btn_{nullptr};
   QPushButton* rec_btn_{nullptr};
   QLineEdit*   front_topic_{nullptr};

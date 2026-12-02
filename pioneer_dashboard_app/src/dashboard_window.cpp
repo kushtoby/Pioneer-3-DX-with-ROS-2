@@ -7,6 +7,8 @@
 #include <QPainter>
 #include <QFrame>
 #include <QMetaObject>
+#include <cmath>
+#include <algorithm>
 
 #include <cv_bridge/cv_bridge.hpp>
 #include <opencv2/imgproc.hpp>
@@ -62,9 +64,99 @@ void VideoCanvas::paintEvent(QPaintEvent*) {
   }
 }
 
+// ---------- LidarPipCanvas (v2) ----------
+LidarPipCanvas::LidarPipCanvas(QWidget* parent) : QWidget(parent) {
+  setMinimumSize(640, 360);
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+void LidarPipCanvas::setFrontFrame(const QImage& img) {
+  std::lock_guard<std::mutex> lock(m_);
+  front_ = img;
+  update();
+}
+
+void LidarPipCanvas::setRearFrame(const QImage& img) {
+  std::lock_guard<std::mutex> lock(m_);
+  rear_ = img;
+  update();
+}
+
+void LidarPipCanvas::setScan(const sensor_msgs::msg::LaserScan& scan) {
+  std::lock_guard<std::mutex> lock(m_);
+  angle_min_ = scan.angle_min;
+  angle_inc_ = scan.angle_increment;
+  range_max_ = std::max(0.1f, scan.range_max);
+  ranges_    = scan.ranges;
+  update();
+}
+
+void LidarPipCanvas::paintEvent(QPaintEvent*) {
+  QPainter p(this);
+  p.fillRect(rect(), Qt::black);
+
+  QImage front, rear;
+  float amin, ainc, rmax;
+  std::vector<float> rr;
+  {
+    std::lock_guard<std::mutex> lock(m_);
+    front = front_; rear = rear_;
+    amin = angle_min_; ainc = angle_inc_; rmax = range_max_;
+    rr = ranges_;
+  }
+
+  const int margin = 12;
+  const int pipW = int(width() * pip_scale_);
+  const int pipH = int(pipW * 9.0 / 16.0);
+
+  // LiDAR plot fitted to the area left of the PiP column (same drawing as the mini view)
+  const int plotW = width() - pipW - 2 * margin;
+  const QPointF c(plotW * 0.5, height() * 0.5);
+  const float R = std::min(plotW, height()) * 0.48f;
+
+  p.setPen(QPen(Qt::darkGray, 1));
+  p.drawEllipse(c, R, R);
+  p.drawEllipse(c, R*0.66f, R*0.66f);
+  p.drawEllipse(c, R*0.33f, R*0.33f);
+  p.drawLine(QPointF(c.x()-R, c.y()), QPointF(c.x()+R, c.y()));
+  p.drawLine(QPointF(c.x(), c.y()-R), QPointF(c.x(), c.y()+R));
+
+  p.setPen(QPen(Qt::green, 3));
+  for (size_t i = 0; i < rr.size(); ++i) {
+    float r = rr[i];
+    if (!std::isfinite(r) || r < 0.02f) continue;
+    r = std::min(r, rmax);
+    const float a = amin + float(i) * ainc;
+    p.drawPoint(QPointF(c.x() + (r/rmax)*R*std::cos(a), c.y() - (r/rmax)*R*std::sin(a)));
+  }
+  p.setBrush(Qt::red);
+  p.setPen(Qt::NoPen);
+  p.drawEllipse(c, 5, 5);
+  p.setBrush(Qt::NoBrush);
+
+  // Front above rear; both slots always kept so they never swap places
+  auto drawPip = [&](const QImage& img, int y, const QString& label) {
+    const QRect r(width() - pipW - margin, y, pipW, pipH);
+    if (img.isNull()) {
+      p.fillRect(r, QColor(30, 30, 30));
+      p.setPen(Qt::gray);
+      p.drawText(r, Qt::AlignCenter, "No " + label.toLower() + " frames");
+    } else {
+      p.drawImage(r, img);
+    }
+    p.setPen(QPen(Qt::white, 2));
+    p.drawRect(r);
+    const QRect tag(r.left(), r.top(), 60, 20);
+    p.fillRect(tag, QColor(0, 0, 0, 160));
+    p.drawText(tag, Qt::AlignCenter, label);
+  };
+  drawPip(front, margin, "Front");
+  drawPip(rear,  margin + pipH + margin, "Rear");
+}
+
 // ---------- DashboardWindow ----------
-DashboardWindow::DashboardWindow(std::shared_ptr<rclcpp::Node> node)
-: node_(std::move(node)) {
+DashboardWindow::DashboardWindow(std::shared_ptr<rclcpp::Node> node, Layout layout)
+: node_(std::move(node)), layout_(layout) {
   setupUi();
   setupRos();
 
@@ -109,7 +201,9 @@ void DashboardWindow::setupUi() {
   auto* topicsBox = new QGroupBox("Topics");
   auto* tg = new QGridLayout(topicsBox);
 
-  front_topic_  = new QLineEdit("/oak/left/image_raw/compressed");  // mono IR default
+  front_topic_  = new QLineEdit(layout_ == Layout::V2
+                                ? "/oak/rgb/image_raw/compressed"     // v2: RGB default
+                                : "/oak/left/image_raw/compressed");  // mono IR default
   rear_topic_   = new QLineEdit("/rear/image_raw");
   scan_topic_   = new QLineEdit("/scan");
   cmdvel_topic_ = new QLineEdit("/cmd_vel");
@@ -234,20 +328,27 @@ void DashboardWindow::setupUi() {
 
   leftCol->addWidget(teleBox);
 
-  // LiDAR widget
-  auto* lidarBox = new QGroupBox("LiDAR (mini)");
-  auto* lv = new QVBoxLayout(lidarBox);
-  lidar_ = new LidarWidget();
-  lv->addWidget(lidar_);
-  leftCol->addWidget(lidarBox);
+  if (layout_ == Layout::V1) {
+    // LiDAR widget
+    auto* lidarBox = new QGroupBox("LiDAR (mini)");
+    auto* lv = new QVBoxLayout(lidarBox);
+    lidar_ = new LidarWidget();
+    lv->addWidget(lidar_);
+    leftCol->addWidget(lidarBox);
+  }
 
   leftCol->addStretch(1);
 
-  video_ = new VideoCanvas();
   root->addLayout(leftCol, 0);
-  root->addWidget(video_, 1);
+  if (layout_ == Layout::V1) {
+    video_ = new VideoCanvas();
+    root->addWidget(video_, 1);
+  } else {
+    lidar_pip_ = new LidarPipCanvas();
+    root->addWidget(lidar_pip_, 1);
+  }
 
-  setWindowTitle("Pioneer Dashboard");
+  setWindowTitle(layout_ == Layout::V2 ? "Pioneer Dashboard v2" : "Pioneer Dashboard");
   resize(1400, 800);
 
   QTimer::singleShot(0, this, SLOT(onApplyTopics()));
@@ -376,9 +477,16 @@ void DashboardWindow::onRenderTick() {
     }
   }
 
-  if (!f.isNull()) video_->setFrontFrame(f);
-  if (!r.isNull()) video_->setRearFrame(r);
-  if (have_scan)   lidar_->setScan(scan);
+  if (video_) {                                     // v1
+    if (!f.isNull()) video_->setFrontFrame(f);
+    if (!r.isNull()) video_->setRearFrame(r);
+  }
+  if (lidar_ && have_scan) lidar_->setScan(scan);   // v1
+  if (lidar_pip_) {                                 // v2
+    if (!f.isNull()) lidar_pip_->setFrontFrame(f);
+    if (!r.isNull()) lidar_pip_->setRearFrame(r);
+    if (have_scan)   lidar_pip_->setScan(scan);
+  }
 }
 
 void DashboardWindow::onApplyTopics() {

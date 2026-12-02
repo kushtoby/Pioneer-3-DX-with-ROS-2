@@ -44,7 +44,25 @@ target_link_libraries(pioneer_dashboard_app
   opencv_imgproc
 )
 
-install(TARGETS pioneer_dashboard_app
+# ---- v2 layout: big LiDAR + front/rear PiP stack, RGB front default ----
+add_executable(pioneer_dashboard_app_v2
+  src/main_v2.cpp
+  src/dashboard_window.cpp
+  src/lidar_widget.cpp
+  include/pioneer_dashboard_app/dashboard_window.hpp
+  include/pioneer_dashboard_app/lidar_widget.hpp
+)
+target_include_directories(pioneer_dashboard_app_v2 PRIVATE
+  ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+ament_target_dependencies(pioneer_dashboard_app_v2
+  rclcpp sensor_msgs geometry_msgs cv_bridge std_srvs std_msgs
+)
+target_link_libraries(pioneer_dashboard_app_v2
+  Qt5::Widgets opencv_core opencv_imgproc
+)
+
+install(TARGETS pioneer_dashboard_app pioneer_dashboard_app_v2
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -790,3 +790,45 @@ Plugins → Configuration → Parameter Reconfigure → oak node
 ```
 
 Init (`i_`) parameters require a service restart to take effect.
+
+---
+
+# Appendix A) v2 public-demo dashboard (LiDAR-primary layout)
+
+A second operator layout for outreach and public demonstrations (e.g. STEMfest-style events),
+where onlookers watch the LiDAR scan rather than the camera. It is built from the same sources
+as the experiment dashboard, so joystick, torch, ACQUIRE/END and `/operator_events` behave
+identically. Use the standard dashboard (§8.2) for trials.
+
+| | Experiment dashboard (§8.2) | v2 public-demo dashboard |
+|---|---|---|
+| Executable | `pioneer_dashboard_app` | `pioneer_dashboard_app_v2` |
+| Main view | Front camera, rear as PiP, mini LiDAR in left column | LiDAR scan, front and rear stacked as labeled PiP tiles top-right |
+| Front default | `/oak/left/image_raw/compressed` (mono IR) | `/oak/rgb/image_raw/compressed` (RGB) |
+| Window title | Pioneer Dashboard | Pioneer Dashboard v2 |
+
+## A.1 Build (laptop)
+The §12.3 build command builds both executables:
+```bash
+cd ~/ros2_ws
+colcon build --symlink-install \
+  --packages-select pioneer_dashboard_app \
+  --base-paths src/pioneer3/pioneer_dashboard_app
+source install/setup.bash
+ros2 pkg executables pioneer_dashboard_app   # should list both
+```
+
+## A.2 Run (laptop)
+Plug in the PS4 controller first (the joystick is only opened at startup), then:
+```bash
+ros2 run pioneer_dashboard_app pioneer_dashboard_app_v2
+```
+
+Notes:
+- **One dashboard at a time.** Both use the node name `pioneer_dashboard_app` and both publish `/cmd_vel`.
+- **Lighting.** The RGB sensor has an IR-cut filter, so the front tile is dark in low light.
+  For a dim room, type `/oak/left/image_raw/compressed` in the Front field and press Apply / Reconnect.
+- **LiDAR scale.** The main view uses the same full-range scaling as the mini view, so indoor
+  returns sit in the inner rings.
+- **PiP tiles** never cover scan points: the plot is fitted to the area left of the tile column.
+  A missing feed shows a placeholder instead of swapping tile positions.
